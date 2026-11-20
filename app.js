@@ -1,6 +1,10 @@
 const $ = (id) => document.getElementById(id);
 const entry = $('entry'), budget = $('budget'), finance = $('finance'), month = $('month');
-const storageKey = 'our-house-ledger:v1:' + location.pathname;
+const prefix = 'our-house-ledger:v1:';
+const appPath = location.pathname.replace(/\/index\.html$/, '/').replace(/\/?$/, '/');
+const storageKey = prefix + appPath;
+const oldKeys = [...new Set([location.pathname, appPath + 'index.html', appPath.slice(0, -1)])]
+  .map((path) => prefix + path).filter((key) => key !== storageKey);
 const formatter = new Intl.NumberFormat('ko-KR');
 const won = (amount) => formatter.format(amount) + '원';
 const categories = new Set([...entry.elements.category.options].map((option) => option.value).filter(Boolean));
@@ -15,6 +19,14 @@ const fixedKeys = Object.keys(financeLabels).slice(2, -1);
 const empty = () => ({ version: 1, budgets: {}, categoryBudgets: {}, finances: {}, entries: [] });
 let data, editing = null;
 const say = (message) => { $('status').textContent = message; };
+function formStatus(form) {
+  const status = document.createElement('p');
+  status.setAttribute('role', 'status');
+  form.append(status);
+  return status;
+}
+const entryStatus = formStatus(entry);
+const budgetStatus = formStatus(budget);
 
 function today() {
   const date = new Date();
@@ -74,7 +86,9 @@ function validateMonths(value = {}, fields) {
 
 function persist(next) {
   try {
-    localStorage.setItem(storageKey, JSON.stringify(next));
+    const serialized = JSON.stringify(next);
+    localStorage.setItem(storageKey, serialized);
+    if (localStorage.getItem(storageKey) !== serialized) throw new Error('Save verification failed');
     data = next;
     return true;
   } catch {
@@ -222,13 +236,17 @@ entry.addEventListener('submit', (event) => {
   }
   row.id = editing ?? (crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'));
   const entries = editing ? data.entries.map((item) => item.id === editing ? row : item) : [row, ...data.entries];
-  if (!persist({ ...data, entries })) return;
+  if (!persist({ ...data, entries })) {
+    entryStatus.textContent = $('status').textContent;
+    return;
+  }
   const selected = row.spent_on.slice(0, 7);
   const changedMonth = month.value !== selected;
   month.value = selected;
   resetEntry();
   render(changedMonth);
   say('이 아이폰에 지출을 저장했어요.');
+  entryStatus.textContent = '이 기기에 지출을 저장했어요.';
 });
 
 function savePlan(event, table, success) {
@@ -241,12 +259,14 @@ function savePlan(event, table, success) {
   }
   if (!persist({ ...data, [table]: { ...data[table], [month.value]: amounts } })) {
     if (table === 'finances') $('finance-status').textContent = $('status').textContent;
+    else budgetStatus.textContent = $('status').textContent;
     return;
   }
   if (table === 'finances') {
     for (const [key, amount] of Object.entries(amounts)) finance.elements.namedItem(key).value = formatter.format(amount);
     $('finance-status').textContent = success;
   }
+  else budgetStatus.textContent = success;
   render(false);
   say(success);
 }
@@ -295,13 +315,28 @@ function enableLedger() {
 $('cancel').addEventListener('click', resetEntry);
 month.addEventListener('change', () => {
   $('finance-status').textContent = '';
+  budgetStatus.textContent = '';
   render();
 });
 month.value = today().slice(0, 7);
 addFields($('budget-fields'), Object.fromEntries(categoryItems.map((name) => [name, categoryLabel(name)])));
 resetEntry();
 try {
-  const saved = localStorage.getItem(storageKey);
+  let saved = localStorage.getItem(storageKey);
+  if (saved === null) {
+    for (const key of oldKeys) {
+      const candidate = localStorage.getItem(key);
+      if (candidate === null) continue;
+      try {
+        const recovered = validate(JSON.parse(candidate));
+        if (persist(recovered)) say('이 기기에 남아 있던 가계부 기록을 불러왔어요.');
+        saved = candidate;
+        break;
+      } catch {
+        // Keep the old value intact and check the remaining address variants.
+      }
+    }
+  }
   const initial = $('initial-ledger')?.textContent;
   data = saved !== null ? validate(JSON.parse(saved)) : initial ? validate(JSON.parse(initial)) : empty();
   if (saved === null && initial) month.value = Object.keys(data.finances).sort().at(-1) ?? month.value;
