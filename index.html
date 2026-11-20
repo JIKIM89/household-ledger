@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#123d34"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="./app.webmanifest"><link rel="apple-touch-icon" href="./icon.png"><title>우리집 가계부</title><link rel="stylesheet" href="./style.css"></head>
+<body><header><div><span>우리집</span><h1>가계부</h1></div></header><main>
+<p id="status" role="status" aria-live="polite"></p>
+
+<div id="ledger">
+<section class="summary"><label for="month">조회 월</label><input id="month" type="month"><h2>남은 생활비</h2><strong id="remaining">—</strong><p id="totals"></p></section>
+<form id="entry" class="card"><h2 id="entry-title">지출 추가</h2><label>금액 (원)<input name="amount" type="text" inputmode="numeric" pattern="[0-9]+" placeholder="예: 15000" required></label><div class="row"><label>항목<select name="category" required><option value="">선택</option><option>장보기·집밥</option><option value="외식·배달">가족 외식·배달</option><option>친구 약속</option><option>병원·약국</option><option>생활용품·기타</option><option>병원+장보기</option></select></label><label>날짜<input name="spent_on" type="date" required></label></div><label>메모 (선택)<input name="memo" maxlength="150" placeholder="예: 마트 장보기"></label><button class="primary" id="save-entry">지출 저장</button><button type="button" id="cancel" hidden>수정 취소</button></form>
+<section class="card"><div class="bar"><h2>지출 내역</h2></div><ul id="entries"></ul></section>
+<section class="card"><h2>항목별 생활비</h2><div class="table-wrap"><table><thead><tr><th>생활비</th><th>예산</th><th>쓴 돈</th><th>남은 돈</th></tr></thead><tbody id="category-summary"></tbody></table></div><details><summary>항목별 예산 수정</summary><form id="budget" class="settings"><div id="budget-fields"></div><button type="submit">예산 저장</button></form></details></section>
+<section class="card"><h2>월급과 고정비</h2><form id="finance"><div class="table-wrap"><table><thead><tr><th>항목</th><th>금액 (원)</th></tr></thead><tbody id="finance-summary"></tbody></table></div><button type="submit" class="primary">월급과 고정비 저장</button><p id="finance-status" role="status" aria-live="polite"></p></form></section>
+<details class="card"><summary>백업 및 복원</summary><p>기록은 이 기기에 저장돼요. 기기를 바꾸기 전에 백업 파일을 내려받으세요.</p><div class="actions"><button id="export" type="button">백업 내려받기</button></div><label>백업 파일로 복원<input id="import" type="file" accept=".json,application/json"></label></details></div></main><script src="./app.js" defer></script></body></html>
