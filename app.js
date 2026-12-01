@@ -34,6 +34,26 @@ function today() {
     .map((part) => String(part).padStart(2, '0')).join('-');
 }
 
+// Period keys use the month in which the payday period starts.
+function periodKey(date) {
+  let [year, monthNumber, day] = date.split('-').map(Number);
+  if (day < 20) {
+    monthNumber -= 1;
+    if (monthNumber === 0) {
+      year -= 1;
+      monthNumber = 12;
+    }
+  }
+  return String(year).padStart(4, '0') + '-' + String(monthNumber).padStart(2, '0');
+}
+
+function periodLabel(key) {
+  const [year, monthNumber] = key.split('-').map(Number);
+  const nextYear = monthNumber === 12 ? year + 1 : year;
+  const nextMonth = monthNumber === 12 ? 1 : monthNumber + 1;
+  return `${year}년 ${monthNumber}월 20일 ~ ${nextYear}년 ${nextMonth}월 19일`;
+}
+
 function validDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(value + 'T00:00:00Z');
@@ -170,7 +190,9 @@ function financeInput(key, value) {
 }
 
 function render(updateBudget = true) {
-  const rows = data.entries.filter((row) => row.spent_on.slice(0, 7) === month.value)
+  if (!validDate(month.value + '-01')) return;
+  $('period-range').textContent = periodLabel(month.value);
+  const rows = data.entries.filter((row) => periodKey(row.spent_on) === month.value)
     .sort((a, b) => b.spent_on.localeCompare(a.spent_on));
   const plans = data.categoryBudgets[month.value];
   const amounts = data.finances[month.value] ?? {};
@@ -220,7 +242,7 @@ function render(updateBudget = true) {
   });
   if (!items.length) {
     const emptyRow = document.createElement('li');
-    emptyRow.textContent = '이 달에 기록한 지출이 없어요.';
+    emptyRow.textContent = '이 기간에 기록한 지출이 없어요.';
     items.push(emptyRow);
   }
   $('entries').replaceChildren(...items);
@@ -240,7 +262,7 @@ entry.addEventListener('submit', (event) => {
     entryStatus.textContent = $('status').textContent;
     return;
   }
-  const selected = row.spent_on.slice(0, 7);
+  const selected = periodKey(row.spent_on);
   const changedMonth = month.value !== selected;
   month.value = selected;
   resetEntry();
@@ -254,7 +276,7 @@ function savePlan(event, table, success) {
   const amounts = Object.fromEntries([...new FormData(event.currentTarget)]
     .map(([field, value]) => [field, Number(value.replaceAll(',', ''))]));
   if (Object.values(amounts).some((value) => !validAmount(value, 0)) || !validDate(month.value + '-01')) {
-    say('조회 월과 금액을 확인해 주세요.');
+    say('시작 월과 금액을 확인해 주세요.');
     return;
   }
   if (!persist({ ...data, [table]: { ...data[table], [month.value]: amounts } })) {
@@ -271,8 +293,8 @@ function savePlan(event, table, success) {
   say(success);
 }
 
-budget.addEventListener('submit', (event) => savePlan(event, 'categoryBudgets', '이번 달 예산을 저장했어요.'));
-finance.addEventListener('submit', (event) => savePlan(event, 'finances', '이번 달 월급과 고정비를 저장했어요.'));
+budget.addEventListener('submit', (event) => savePlan(event, 'categoryBudgets', '선택한 기간의 예산을 저장했어요.'));
+finance.addEventListener('submit', (event) => savePlan(event, 'finances', '선택한 기간의 월급과 고정비를 저장했어요.'));
 
 $('export').addEventListener('click', () => {
   const file = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -298,7 +320,7 @@ $('import').addEventListener('change', async (event) => {
     if (!persist(backup)) return;
     resetEntry();
     const months = [...Object.keys(data.budgets), ...Object.keys(data.categoryBudgets),
-      ...Object.keys(data.finances), ...data.entries.map((row) => row.spent_on.slice(0, 7))];
+      ...Object.keys(data.finances), ...data.entries.map((row) => periodKey(row.spent_on))];
     if (months.length) month.value = months.sort().at(-1);
     render();
     enableLedger();
@@ -318,7 +340,7 @@ month.addEventListener('change', () => {
   budgetStatus.textContent = '';
   render();
 });
-month.value = today().slice(0, 7);
+month.value = periodKey(today());
 addFields($('budget-fields'), Object.fromEntries(categoryItems.map((name) => [name, categoryLabel(name)])));
 resetEntry();
 try {

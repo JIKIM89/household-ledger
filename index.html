@@ -4,7 +4,7 @@
 <p id="status" role="status" aria-live="polite"></p>
 
 <div id="ledger">
-<section class="summary"><label for="month">조회 월</label><input id="month" type="month"><h2>남은 생활비</h2><strong id="remaining">—</strong><p id="totals"></p></section>
+<section class="summary"><label for="month">생활비 시작 월</label><input id="month" type="month"><p id="period-range"></p><h2>남은 생활비</h2><strong id="remaining">—</strong><p id="totals"></p></section>
 <form id="entry" class="card"><h2 id="entry-title">지출 추가</h2><label>금액 (원)<input name="amount" type="text" inputmode="numeric" pattern="[0-9]+" placeholder="예: 15000" required></label><div class="row"><label>항목<select name="category" required><option value="">선택</option><option>장보기·집밥</option><option value="외식·배달">가족 외식·배달</option><option>친구 약속</option><option>병원·약국</option><option>생활용품·기타</option><option>병원+장보기</option></select></label><label>날짜<input name="spent_on" type="date" required></label></div><label>메모 (선택)<input name="memo" maxlength="150" placeholder="예: 마트 장보기"></label><button class="primary" id="save-entry">지출 저장</button><button type="button" id="cancel" hidden>수정 취소</button></form>
 <section class="card"><div class="bar"><h2>지출 내역</h2></div><ul id="entries"></ul></section>
 <section class="card"><h2>항목별 생활비</h2><div class="table-wrap"><table><thead><tr><th>생활비</th><th>예산</th><th>쓴 돈</th><th>남은 돈</th></tr></thead><tbody id="category-summary"></tbody></table></div><details><summary>항목별 예산 수정</summary><form id="budget" class="settings"><div id="budget-fields"></div><button type="submit">예산 저장</button></form></details></section>
