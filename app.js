@@ -66,13 +66,19 @@ function shiftMonth(value, delta) {
   return String(Math.floor(index / 12)).padStart(4, '0') + '-' + String(index % 12 + 1).padStart(2, '0');
 }
 
+function periodStart(startMonth) {
+  return startMonth + (startMonth === '2026-12' ? '-21' : '-20');
+}
+
 function periodOf(date) {
   const startMonth = date.slice(0, 7);
-  return date.slice(8, 10) < '20' ? shiftMonth(startMonth, -1) : startMonth;
+  return date < periodStart(startMonth) ? shiftMonth(startMonth, -1) : startMonth;
 }
 
 function periodText(startMonth) {
-  return [startMonth + '-20', shiftMonth(startMonth, 1) + '-19']
+  const end = new Date(periodStart(shiftMonth(startMonth, 1)) + 'T00:00:00Z');
+  end.setUTCDate(end.getUTCDate() - 1);
+  return [periodStart(startMonth), end.toISOString().slice(0, 10)]
     .map((date) => date.replaceAll('-', '.') + '.').join(' ~ ');
 }
 
@@ -180,7 +186,7 @@ function resetEntry() {
   entry.reset();
   const date = today();
   entry.elements.spent_on.value = validDate(month.value + '-01') && periodOf(date) !== month.value
-    ? month.value + '-20' : date;
+    ? periodStart(month.value) : date;
   $('entry-title').textContent = '지출 추가';
   $('save-entry').textContent = '지출 저장';
   $('cancel').hidden = true;
