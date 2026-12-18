@@ -29,6 +29,8 @@ const entryStatus = formStatus(entry);
 const budgetStatus = formStatus(budget);
 const nextMonthButton = button('다음 달로 넘기기', advanceMonth);
 month.insertAdjacentElement('afterend', nextMonthButton);
+const periodLabel = document.createElement('p');
+nextMonthButton.insertAdjacentElement('afterend', periodLabel);
 const previousReport = document.createElement('section');
 previousReport.className = 'card';
 $('ledger').append(previousReport);
@@ -62,6 +64,16 @@ function shiftMonth(value, delta) {
   const [year, number] = value.split('-').map(Number);
   const index = year * 12 + number - 1 + delta;
   return String(Math.floor(index / 12)).padStart(4, '0') + '-' + String(index % 12 + 1).padStart(2, '0');
+}
+
+function periodOf(date) {
+  const startMonth = date.slice(0, 7);
+  return date.slice(8, 10) < '20' ? shiftMonth(startMonth, -1) : startMonth;
+}
+
+function periodText(startMonth) {
+  return [startMonth + '-20', shiftMonth(startMonth, 1) + '-19']
+    .map((date) => date.replaceAll('-', '.') + '.').join(' ~ ');
 }
 
 function advanceMonth() {
@@ -167,8 +179,8 @@ function resetEntry() {
   editing = null;
   entry.reset();
   const date = today();
-  entry.elements.spent_on.value = validDate(month.value + '-01') && !date.startsWith(month.value)
-    ? month.value + '-01' : date;
+  entry.elements.spent_on.value = validDate(month.value + '-01') && periodOf(date) !== month.value
+    ? month.value + '-20' : date;
   $('entry-title').textContent = '지출 추가';
   $('save-entry').textContent = '지출 저장';
   $('cancel').hidden = true;
@@ -244,14 +256,15 @@ const usedByCategory = (rows, name) => sum(rows.filter((row) => row.category ===
 function renderPreviousReport(currentPlans) {
   const previous = shiftMonth(month.value, -1);
   const heading = document.createElement('h2');
-  heading.textContent = previous + ' 생활비 결산';
+  heading.textContent = '전달 생활비 결산';
   previousReport.replaceChildren(heading);
   const line = (message) => {
     const paragraph = document.createElement('p');
     paragraph.textContent = message;
     previousReport.append(paragraph);
   };
-  const entries = data.entries.filter((row) => row.spent_on.startsWith(previous + '-'));
+  line(periodText(previous));
+  const entries = data.entries.filter((row) => periodOf(row.spent_on) === previous);
   if (!entries.length) {
     line('전달에 기록한 지출이 없어 아직 결산할 수 없어요.');
     return;
@@ -286,7 +299,9 @@ function renderPreviousReport(currentPlans) {
 }
 
 function render(updateBudget = true) {
-  const rows = data.entries.filter((row) => row.spent_on.slice(0, 7) === month.value)
+  const validPeriod = validDate(month.value + '-01');
+  periodLabel.textContent = validPeriod ? periodText(month.value) : '';
+  const rows = data.entries.filter((row) => periodOf(row.spent_on) === month.value)
     .sort((a, b) => b.spent_on.localeCompare(a.spent_on));
   const plans = data.categoryBudgets[month.value];
   const amounts = data.finances[month.value] ?? {};
@@ -339,7 +354,7 @@ function render(updateBudget = true) {
     items.push(emptyRow);
   }
   $('entries').replaceChildren(...items);
-  if (validDate(month.value + '-01')) renderPreviousReport(plans);
+  if (validPeriod) renderPreviousReport(plans);
 }
 
 entry.addEventListener('submit', (event) => {
@@ -356,7 +371,7 @@ entry.addEventListener('submit', (event) => {
     entryStatus.textContent = $('status').textContent;
     return;
   }
-  const selected = row.spent_on.slice(0, 7);
+  const selected = periodOf(row.spent_on);
   const changedMonth = month.value !== selected;
   month.value = selected;
   resetEntry();
@@ -414,7 +429,7 @@ $('import').addEventListener('change', async (event) => {
     if (alreadyHasData && !confirm('이 기기의 예산과 지출을 백업 파일 내용으로 바꿀까요?')) return;
     if (!persist(backup)) return;
     const months = [...Object.keys(data.budgets), ...Object.keys(data.categoryBudgets),
-      ...Object.keys(data.finances), ...data.entries.map((row) => row.spent_on.slice(0, 7))];
+      ...Object.keys(data.finances), ...data.entries.map((row) => periodOf(row.spent_on))];
     if (data.activeMonth || months.length) month.value = data.activeMonth ?? months.sort().at(-1);
     resetEntry();
     render();
@@ -436,7 +451,7 @@ month.addEventListener('change', () => {
   resetEntry();
   render();
 });
-month.value = today().slice(0, 7);
+month.value = periodOf(today());
 addFields($('budget-fields'), Object.fromEntries(categoryItems.map((name) => [name, categoryLabel(name)])));
 resetEntry();
 try {
