@@ -16,7 +16,7 @@ const financeLabels = {
   fuel: '기름값', utilities: '관리비', stock: '이번 달 주식 납입', events: '가족 행사비'
 };
 const fixedKeys = Object.keys(financeLabels).slice(2, -1);
-const empty = () => ({ version: 1, budgets: {}, categoryBudgets: {}, finances: {}, entries: [] });
+const empty = () => ({ version: 1, budgets: {}, categoryBudgets: {}, finances: {}, extraFixed: {}, entries: [] });
 let data, editing = null;
 const say = (message) => { $('status').textContent = message; };
 function formStatus(form) {
@@ -27,31 +27,69 @@ function formStatus(form) {
 }
 const entryStatus = formStatus(entry);
 const budgetStatus = formStatus(budget);
+const nextMonthButton = button('다음 달로 넘기기', advanceMonth);
+month.insertAdjacentElement('afterend', nextMonthButton);
+const previousReport = document.createElement('section');
+previousReport.className = 'card';
+$('ledger').append(previousReport);
+const extraLabel = document.createElement('label');
+extraLabel.textContent = '새 고정비 항목 이름';
+const extraName = document.createElement('input');
+extraName.maxLength = 40;
+extraName.placeholder = '예: 인터넷 요금';
+extraLabel.append(extraName);
+const addFixedButton = button('고정비 항목 추가', addFixed);
+finance.querySelector('button[type="submit"]').before(extraLabel, addFixedButton);
+
+function addFixed() {
+  const name = extraName.value.trim();
+  if (!name || [...Object.values(financeLabels), ...Object.values(data.extraFixed)].includes(name)) {
+    $('finance-status').textContent = '비어 있거나 이미 있는 이름이에요. 새 항목 이름을 입력해 주세요.';
+    return;
+  }
+  const key = 'extra_' + crypto.randomUUID();
+  if (!persist({ ...data, extraFixed: { ...data.extraFixed, [key]: name } })) {
+    $('finance-status').textContent = $('status').textContent;
+    return;
+  }
+  extraName.value = '';
+  render(false);
+  finance.elements.namedItem(key).focus();
+  $('finance-status').textContent = '항목을 추가했어요. 금액을 입력하고 월급과 고정비를 저장해 주세요.';
+}
+
+function shiftMonth(value, delta) {
+  const [year, number] = value.split('-').map(Number);
+  const index = year * 12 + number - 1 + delta;
+  return String(Math.floor(index / 12)).padStart(4, '0') + '-' + String(index % 12 + 1).padStart(2, '0');
+}
+
+function advanceMonth() {
+  const from = month.value;
+  if (!data || !validDate(from + '-01')) return;
+  const to = shiftMonth(from, 1);
+  if (!validDate(to + '-01')) return;
+  const next = { ...data, activeMonth: to };
+  if (data.categoryBudgets[to] === undefined && data.budgets[to] === undefined) {
+    if (data.categoryBudgets[from]) next.categoryBudgets = { ...data.categoryBudgets, [to]: data.categoryBudgets[from] };
+    else if (data.budgets[from] !== undefined) next.budgets = { ...data.budgets, [to]: data.budgets[from] };
+  }
+  if (data.finances[to] === undefined && data.finances[from]) {
+    // The stock deposit and family events apply to the month in which they were recorded.
+    const { stock, events, ...recurring } = data.finances[from];
+    next.finances = { ...data.finances, [to]: recurring };
+  }
+  if (!persist(next)) return;
+  month.value = to;
+  resetEntry();
+  render();
+  say(to + ' 가계부를 열었어요. 이 달 예산과 고정비를 확인해 주세요.');
+}
 
 function today() {
   const date = new Date();
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
     .map((part) => String(part).padStart(2, '0')).join('-');
-}
-
-// Period keys use the month in which the payday period starts.
-function periodKey(date) {
-  let [year, monthNumber, day] = date.split('-').map(Number);
-  if (day < 20) {
-    monthNumber -= 1;
-    if (monthNumber === 0) {
-      year -= 1;
-      monthNumber = 12;
-    }
-  }
-  return String(year).padStart(4, '0') + '-' + String(monthNumber).padStart(2, '0');
-}
-
-function periodLabel(key) {
-  const [year, monthNumber] = key.split('-').map(Number);
-  const nextYear = monthNumber === 12 ? year + 1 : year;
-  const nextMonth = monthNumber === 12 ? 1 : monthNumber + 1;
-  return `${year}년 ${monthNumber}월 20일 ~ ${nextYear}년 ${nextMonth}월 19일`;
 }
 
 function validDate(value) {
@@ -81,11 +119,19 @@ function validate(value) {
   for (const [key, amount] of Object.entries(value.budgets)) {
     if (!validDate(key + '-01') || !validAmount(amount, 0)) throw new Error('Invalid budget');
   }
+  const extraFixed = value.extraFixed ?? {};
+  if (!extraFixed || typeof extraFixed !== 'object' || Array.isArray(extraFixed) ||
+      Object.entries(extraFixed).some(([key, name]) =>
+        !/^extra_[\da-f-]{36}$/i.test(key) || typeof name !== 'string' || !name.trim() || name.length > 40)) {
+    throw new Error('Invalid fixed expense categories');
+  }
   return {
     version: 1,
     budgets: Object.fromEntries(Object.entries(value.budgets)),
     categoryBudgets: validateMonths(value.categoryBudgets, categoryItems),
-    finances: validateMonths(value.finances, Object.keys(financeLabels)),
+    finances: validateMonths(value.finances, [...Object.keys(financeLabels), ...Object.keys(extraFixed)]),
+    extraFixed,
+    activeMonth: validDate(value.activeMonth + '-01') ? value.activeMonth : undefined,
     entries: value.entries.map(({ id, spent_on, category, amount, memo }) => ({ id, spent_on, category, amount, memo }))
   };
 }
@@ -120,7 +166,9 @@ function persist(next) {
 function resetEntry() {
   editing = null;
   entry.reset();
-  entry.elements.spent_on.value = today();
+  const date = today();
+  entry.elements.spent_on.value = validDate(month.value + '-01') && !date.startsWith(month.value)
+    ? month.value + '-01' : date;
   $('entry-title').textContent = '지출 추가';
   $('save-entry').textContent = '지출 저장';
   $('cancel').hidden = true;
@@ -185,18 +233,63 @@ function financeInput(key, value) {
   input.inputMode = 'numeric';
   input.pattern = '[0-9,]+';
   input.placeholder = '0';
-  input.setAttribute('aria-label', financeLabels[key] + ' (원)');
+  input.setAttribute('aria-label', (financeLabels[key] ?? data.extraFixed[key]) + ' (원)');
   return input;
 }
 
+const sum = (values) => values.reduce((total, amount) => total + (amount ?? 0), 0);
+const usedByCategory = (rows, name) => sum(rows.filter((row) => row.category === name ||
+  (name === '장보기·집밥' && row.category === '병원+장보기')).map((row) => row.amount));
+
+function renderPreviousReport(currentPlans) {
+  const previous = shiftMonth(month.value, -1);
+  const heading = document.createElement('h2');
+  heading.textContent = previous + ' 생활비 결산';
+  previousReport.replaceChildren(heading);
+  const line = (message) => {
+    const paragraph = document.createElement('p');
+    paragraph.textContent = message;
+    previousReport.append(paragraph);
+  };
+  const entries = data.entries.filter((row) => row.spent_on.startsWith(previous + '-'));
+  if (!entries.length) {
+    line('전달에 기록한 지출이 없어 아직 결산할 수 없어요.');
+    return;
+  }
+  const plans = data.categoryBudgets[previous];
+  const limit = plans ? sum(Object.values(plans)) : data.budgets[previous];
+  const ranked = categoryItems.map((name) => ({ name, used: usedByCategory(entries, name) }))
+    .sort((a, b) => b.used - a.used);
+  const spent = sum(ranked.map(({ used }) => used));
+  line('기록한 지출 ' + won(spent) + (limit === undefined ? '' : ' · 예산 ' + won(limit) +
+    (spent > limit ? ' · ' + won(spent - limit) + ' 초과' : ' · ' + won(limit - spent) + ' 남음')));
+  line('지출이 큰 항목은 ' + ranked.filter(({ used }) => used > 0).slice(0, 3)
+    .map(({ name, used }) => categoryLabel(name) + ' ' + won(used)).join(', ') + '이에요.');
+  const exceeded = ranked.filter(({ name, used }) => plans?.[name] !== undefined && used > plans[name]);
+  if (exceeded.length) line('전달에 예산을 넘긴 항목은 ' + exceeded.map(({ name, used }) =>
+    categoryLabel(name) + ' ' + won(used - plans[name]) + ' 초과').join(', ') + '예요.');
+  const baseline = currentPlans ?? plans;
+  const needs = ranked.filter(({ name, used }) => used > (baseline?.[name] ?? 0));
+  const room = ranked.filter(({ name, used }) => (baseline?.[name] ?? 0) > used);
+  if (needs.length) {
+    line('전달과 비슷하게 쓸 예정이면 ' + needs.map(({ name, used }) =>
+      categoryLabel(name) + ' ' + won(used)).join(', ') + '을 이번 달 예산 후보로 검토해 보세요.');
+    if (room.length) line('총예산을 유지하려면 지난달에 여유가 있었던 ' + room.map(({ name, used }) =>
+      categoryLabel(name) + ' ' + won(baseline[name] - used)).join(', ') + '에서 일부를 옮길 수 있어요.');
+  } else {
+    line('전달 기록 기준으로는 이번 달 항목별 예산을 늘릴 필요가 없어요.');
+  }
+  previousReport.append(button('항목별 예산 수정', () => {
+    budget.closest('details').open = true;
+    budget.scrollIntoView({ block: 'start' });
+  }));
+}
+
 function render(updateBudget = true) {
-  if (!validDate(month.value + '-01')) return;
-  $('period-range').textContent = periodLabel(month.value);
-  const rows = data.entries.filter((row) => periodKey(row.spent_on) === month.value)
+  const rows = data.entries.filter((row) => row.spent_on.slice(0, 7) === month.value)
     .sort((a, b) => b.spent_on.localeCompare(a.spent_on));
   const plans = data.categoryBudgets[month.value];
   const amounts = data.finances[month.value] ?? {};
-  const sum = (values) => values.reduce((total, amount) => total + (amount ?? 0), 0);
   const limit = plans ? sum(Object.values(plans)) : data.budgets[month.value];
   const spent = rows.reduce((total, row) => total + row.amount, 0);
   $('remaining').textContent = limit === undefined ? '예산 미설정' : won(limit - spent);
@@ -205,8 +298,7 @@ function render(updateBudget = true) {
     for (const name of categoryItems) budget.elements.namedItem(name).value = plans?.[name] ?? '';
   }
   const categoryRows = categoryItems.map((name) => {
-    const used = sum(rows.filter((row) => row.category === name ||
-      (name === '장보기·집밥' && row.category === '병원+장보기')).map((row) => row.amount));
+    const used = usedByCategory(rows, name);
     const cap = plans?.[name];
     return tableRow([categoryLabel(name), cap === undefined ? '—' : won(cap),
       won(used), cap === undefined ? '—' : won(cap - used)]);
@@ -214,16 +306,17 @@ function render(updateBudget = true) {
   categoryRows.push(tableRow(['생활비 합계', limit === undefined ? '—' : won(limit),
     won(spent), limit === undefined ? '—' : won(limit - spent)], true));
   $('category-summary').replaceChildren(...categoryRows);
-  const fixed = sum(fixedKeys.map((key) => amounts[key]));
+  const allFixedKeys = [...fixedKeys, ...Object.keys(data.extraFixed)];
+  const fixed = sum(allFixedKeys.map((key) => amounts[key]));
   const calculated = data.finances[month.value] !== undefined;
   const amountRow = (key) => {
     const existing = finance.elements.namedItem(key);
     const saved = amounts[key] === undefined ? '' : formatter.format(amounts[key]);
-    return tableRow([financeLabels[key], financeInput(key, updateBudget ? saved : existing?.value ?? saved)]);
+    return tableRow([financeLabels[key] ?? data.extraFixed[key], financeInput(key, updateBudget ? saved : existing?.value ?? saved)]);
   };
   const surplus = sum([amounts.salary, amounts.partner]) - fixed - (limit ?? 0) - (amounts.events ?? 0);
   $('finance-summary').replaceChildren(
-    ...['salary', 'partner', ...fixedKeys].map(amountRow),
+    ...['salary', 'partner', ...allFixedKeys].map(amountRow),
     tableRow(['고정비·저축 합계', calculated ? won(fixed) : '—'], true),
     amountRow('events'),
     tableRow(['여유금액', calculated && limit !== undefined ? won(surplus) : '—'], true)
@@ -242,10 +335,11 @@ function render(updateBudget = true) {
   });
   if (!items.length) {
     const emptyRow = document.createElement('li');
-    emptyRow.textContent = '이 기간에 기록한 지출이 없어요.';
+    emptyRow.textContent = '이 달에 기록한 지출이 없어요.';
     items.push(emptyRow);
   }
   $('entries').replaceChildren(...items);
+  if (validDate(month.value + '-01')) renderPreviousReport(plans);
 }
 
 entry.addEventListener('submit', (event) => {
@@ -262,7 +356,7 @@ entry.addEventListener('submit', (event) => {
     entryStatus.textContent = $('status').textContent;
     return;
   }
-  const selected = periodKey(row.spent_on);
+  const selected = row.spent_on.slice(0, 7);
   const changedMonth = month.value !== selected;
   month.value = selected;
   resetEntry();
@@ -276,7 +370,7 @@ function savePlan(event, table, success) {
   const amounts = Object.fromEntries([...new FormData(event.currentTarget)]
     .map(([field, value]) => [field, Number(value.replaceAll(',', ''))]));
   if (Object.values(amounts).some((value) => !validAmount(value, 0)) || !validDate(month.value + '-01')) {
-    say('시작 월과 금액을 확인해 주세요.');
+    say('조회 월과 금액을 확인해 주세요.');
     return;
   }
   if (!persist({ ...data, [table]: { ...data[table], [month.value]: amounts } })) {
@@ -293,8 +387,8 @@ function savePlan(event, table, success) {
   say(success);
 }
 
-budget.addEventListener('submit', (event) => savePlan(event, 'categoryBudgets', '선택한 기간의 예산을 저장했어요.'));
-finance.addEventListener('submit', (event) => savePlan(event, 'finances', '선택한 기간의 월급과 고정비를 저장했어요.'));
+budget.addEventListener('submit', (event) => savePlan(event, 'categoryBudgets', '이번 달 예산을 저장했어요.'));
+finance.addEventListener('submit', (event) => savePlan(event, 'finances', '이번 달 월급과 고정비를 저장했어요.'));
 
 $('export').addEventListener('click', () => {
   const file = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -315,13 +409,14 @@ $('import').addEventListener('change', async (event) => {
   try {
     const backup = validate(JSON.parse(await file.text()));
     const oldCount = data?.entries.length ?? 0;
-    const alreadyHasData = !data || oldCount || Object.keys(data.budgets).length;
+    const alreadyHasData = !data || oldCount || [data.budgets, data.categoryBudgets, data.finances, data.extraFixed]
+      .some((section) => Object.keys(section).length);
     if (alreadyHasData && !confirm('이 기기의 예산과 지출을 백업 파일 내용으로 바꿀까요?')) return;
     if (!persist(backup)) return;
-    resetEntry();
     const months = [...Object.keys(data.budgets), ...Object.keys(data.categoryBudgets),
-      ...Object.keys(data.finances), ...data.entries.map((row) => periodKey(row.spent_on))];
-    if (months.length) month.value = months.sort().at(-1);
+      ...Object.keys(data.finances), ...data.entries.map((row) => row.spent_on.slice(0, 7))];
+    if (data.activeMonth || months.length) month.value = data.activeMonth ?? months.sort().at(-1);
+    resetEntry();
     render();
     enableLedger();
     say('백업을 복원했어요.');
@@ -331,16 +426,17 @@ $('import').addEventListener('change', async (event) => {
 });
 
 function enableLedger() {
-  for (const control of [...entry.elements, ...budget.elements, ...finance.elements, month, $('export')]) control.disabled = false;
+  for (const control of [...entry.elements, ...budget.elements, ...finance.elements, month, nextMonthButton, $('export')]) control.disabled = false;
 }
 
 $('cancel').addEventListener('click', resetEntry);
 month.addEventListener('change', () => {
   $('finance-status').textContent = '';
   budgetStatus.textContent = '';
+  resetEntry();
   render();
 });
-month.value = periodKey(today());
+month.value = today().slice(0, 7);
 addFields($('budget-fields'), Object.fromEntries(categoryItems.map((name) => [name, categoryLabel(name)])));
 resetEntry();
 try {
@@ -362,9 +458,11 @@ try {
   const initial = $('initial-ledger')?.textContent;
   data = saved !== null ? validate(JSON.parse(saved)) : initial ? validate(JSON.parse(initial)) : empty();
   if (saved === null && initial) month.value = Object.keys(data.finances).sort().at(-1) ?? month.value;
+  if (data.activeMonth && data.activeMonth > month.value) month.value = data.activeMonth;
+  resetEntry();
   render();
 } catch {
-  for (const control of [...entry.elements, ...budget.elements, ...finance.elements, month, $('export')]) control.disabled = true;
+  for (const control of [...entry.elements, ...budget.elements, ...finance.elements, month, nextMonthButton, $('export')]) control.disabled = true;
   say('저장된 가계부를 열지 못했어요. 이전에 받은 백업 파일이 있다면 복원해 주세요.');
 }
 
